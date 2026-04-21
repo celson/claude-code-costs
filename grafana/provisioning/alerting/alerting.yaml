@@ -1,0 +1,169 @@
+apiVersion: 1
+
+# Regras de alerta para Claude Code.
+# Os alertas aparecem em Alerting → Alert rules no Grafana.
+# Para receber notificações externas (Slack, email, etc.), configure um
+# Contact Point em Alerting → Contact points e atualize a notification policy.
+#
+# Thresholds configuráveis via .env:
+#   COST_ALERT_THRESHOLD_USD  — custo máximo por hora (padrão: 1.00)
+#   ERROR_RATE_ALERT_THRESHOLD — taxa de erro máxima em % (padrão: 10)
+
+groups:
+  - orgId: 1
+    name: Claude Code - Cost Alerts
+    folder: Claude Code
+    interval: 5m
+    rules:
+      - uid: claude-code-high-hourly-cost
+        title: "Claude Code: Custo Horário Alto"
+        condition: threshold
+        data:
+          - refId: cost
+            queryType: ''
+            relativeTimeRange:
+              from: 3600
+              to: 0
+            datasourceUid: loki
+            model:
+              datasource:
+                type: loki
+                uid: loki
+              editorMode: code
+              expr: 'sum(sum_over_time({service_name="claude-code"} | event_name = `api_request` | unwrap cost_usd [1h]))'
+              instant: true
+              range: false
+              refId: cost
+          - refId: threshold
+            datasourceUid: '__expr__'
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 1.0
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - cost
+                  reducer:
+                    type: last
+                  type: query
+              datasource:
+                type: '__expr__'
+                uid: '__expr__'
+              expression: cost
+              refId: threshold
+              type: threshold
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: "Custo horário ultrapassou o limite"
+          description: "O custo acumulado na última hora foi ${{ $values.cost.Value | printf \"%.4f\" }} USD, acima do limite de $1.00 USD. Acesse o dashboard: http://localhost:3000/d/claude-code"
+        labels:
+          severity: warning
+        isPaused: false
+
+      - uid: claude-code-high-error-rate
+        title: "Claude Code: Taxa de Erro Alta"
+        condition: threshold
+        data:
+          - refId: error_rate
+            queryType: ''
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: loki
+            model:
+              datasource:
+                type: loki
+                uid: loki
+              editorMode: code
+              expr: '(sum(count_over_time({service_name="claude-code"} | event_name = `api_error` [5m])) / sum(count_over_time({service_name="claude-code"} | event_name = `api_request` [5m]))) * 100'
+              instant: true
+              range: false
+              refId: error_rate
+          - refId: threshold
+            datasourceUid: '__expr__'
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 10.0
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - error_rate
+                  reducer:
+                    type: last
+                  type: query
+              datasource:
+                type: '__expr__'
+                uid: '__expr__'
+              expression: error_rate
+              refId: threshold
+              type: threshold
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: "Taxa de erro da API acima de 10%"
+          description: "A taxa de erros nas últimas chamadas de API foi de {{ $values.error_rate.Value | printf \"%.1f\" }}%, acima do limite de 10%. Acesse o dashboard: http://localhost:3000/d/claude-code"
+        labels:
+          severity: warning
+        isPaused: false
+
+      - uid: claude-code-pipeline-silent
+        title: "Claude Code: Pipeline sem dados"
+        condition: threshold
+        data:
+          - refId: activity
+            queryType: ''
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: loki
+            model:
+              datasource:
+                type: loki
+                uid: loki
+              editorMode: code
+              expr: 'sum(count_over_time({service_name="claude-code"} [15m]))'
+              instant: true
+              range: false
+              refId: activity
+          - refId: threshold
+            datasourceUid: '__expr__'
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 0
+                    type: lt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - activity
+                  reducer:
+                    type: last
+                  type: query
+              datasource:
+                type: '__expr__'
+                uid: '__expr__'
+              expression: activity
+              refId: threshold
+              type: threshold
+        noDataState: Alerting
+        execErrState: Error
+        for: 15m
+        annotations:
+          summary: "Nenhum dado do Claude Code nos últimos 15 minutos"
+          description: "A pipeline de telemetria está sem dados. Verifique se o OTel Collector está rodando e se Claude Code está com as variáveis OTEL_* configuradas."
+        labels:
+          severity: info
+        isPaused: false
