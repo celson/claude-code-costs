@@ -10,6 +10,7 @@ services:
       - "8888:8888"
       - "13133:13133"
     restart: unless-stopped
+    mem_limit: ${OTEL_MEM_LIMIT:-512m}
     depends_on:
       loki:
         condition: service_started
@@ -28,11 +29,14 @@ services:
     container_name: loki
     ports:
       - "3100:3100"
-    command: -config.file=/etc/loki/config.yaml
+    command: -config.file=/etc/loki/config.yaml -config.expand-env=true
+    environment:
+      - LOKI_RETENTION=${LOKI_RETENTION:-30d}
     volumes:
       - ./loki-config.yaml:/etc/loki/config.yaml
       - loki-data:/loki
     restart: unless-stopped
+    mem_limit: ${LOKI_MEM_LIMIT:-512m}
     healthcheck:
       test: ["CMD-SHELL", "wget -q --tries=1 -O- http://localhost:3100/ready || exit 1"]
       interval: 10s
@@ -46,13 +50,15 @@ services:
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--web.enable-remote-write-receiver'
-      - '--storage.tsdb.retention.time=30d'
+      - '--storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-30d}'
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml
       - prometheus-data:/prometheus
     ports:
       - "9090:9090"
     restart: unless-stopped
+    mem_limit: ${PROMETHEUS_MEM_LIMIT:-512m}
     healthcheck:
       test: ["CMD-SHELL", "wget -q --tries=1 -O- http://localhost:9090/-/healthy || exit 1"]
       interval: 10s
@@ -62,7 +68,9 @@ services:
   tempo:
     image: grafana/tempo:2.10.3
     container_name: tempo
-    command: ["-config.file=/etc/tempo/config.yaml"]
+    command: ["-config.file=/etc/tempo/config.yaml", "-config.expand-env=true"]
+    environment:
+      - TEMPO_RETENTION=${TEMPO_RETENTION:-168h}
     volumes:
       - ./tempo.yaml:/etc/tempo/config.yaml
       - tempo-data:/var/tempo
@@ -70,6 +78,7 @@ services:
       - "3200:3200"
       - "4319:4319"
     restart: unless-stopped
+    mem_limit: ${TEMPO_MEM_LIMIT:-512m}
     healthcheck:
       test: ["CMD-SHELL", "wget -q --tries=1 -O- http://localhost:3200/ready || exit 1"]
       interval: 10s
@@ -84,12 +93,15 @@ services:
       - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
       - GF_AUTH_ANONYMOUS_ENABLED=false
+      - COST_ALERT_THRESHOLD_USD=${COST_ALERT_THRESHOLD_USD:-1.00}
+      - ERROR_RATE_ALERT_THRESHOLD=${ERROR_RATE_ALERT_THRESHOLD:-10}
     volumes:
       - grafana-data:/var/lib/grafana
       - ./grafana/provisioning:/etc/grafana/provisioning
     ports:
       - "3000:3000"
     restart: unless-stopped
+    mem_limit: ${GRAFANA_MEM_LIMIT:-256m}
     depends_on:
       loki:
         condition: service_started

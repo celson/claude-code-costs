@@ -1,0 +1,39 @@
+groups:
+  - name: otel-collector-health
+    interval: 1m
+    rules:
+      - alert: OtelCollectorExportErrors
+        expr: increase(otelcol_exporter_send_failed_log_records_total[5m]) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "OTel Collector com falha ao exportar logs"
+          description: "{{ $value | printf \"%.0f\" }} log records falharam ao ser exportados nos últimos 5 minutos. Verifique conectividade com o Loki."
+
+      - alert: OtelCollectorExportMetricErrors
+        expr: increase(otelcol_exporter_send_failed_metric_points_total[5m]) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "OTel Collector com falha ao exportar métricas"
+          description: "{{ $value | printf \"%.0f\" }} metric points falharam ao ser exportados nos últimos 5 minutos. Verifique conectividade com o Prometheus."
+
+      - alert: OtelCollectorDroppedLogs
+        expr: increase(otelcol_processor_dropped_log_records_total[5m]) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "OTel Collector descartando log records"
+          description: "{{ $value | printf \"%.0f\" }} log records foram descartados (possível limite de memória atingido). Considere aumentar OTEL_MEM_LIMIT."
+
+      - alert: OtelCollectorDown
+        expr: up{job="otel-collector"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "OTel Collector está offline"
+          description: "O OTel Collector não está respondendo. Telemetria do Claude Code não está sendo coletada."

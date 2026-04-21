@@ -23,7 +23,7 @@ memberlist:
 
 compactor:
   compaction:
-    block_retention: 72h
+    block_retention: ${TEMPO_RETENTION:-168h}
 
 storage:
   trace:
